@@ -1,0 +1,678 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Bird Custom</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: linear-gradient(#70c5ce, #d8f5f5);
+    font-family: Arial, sans-serif;
+    text-align: center;
+    color: #123;
+    user-select: none;
+}
+
+h1 {
+    margin: 12px 0;
+}
+
+.game-box {
+    width: 100%;
+    max-width: 430px;
+    margin: auto;
+    padding: 10px;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    background: #70c5ce;
+    border: 3px solid #222;
+    border-radius: 10px;
+    touch-action: manipulation;
+}
+
+.score {
+    font-size: 22px;
+    font-weight: bold;
+    margin: 8px;
+}
+
+button, input[type="file"] {
+    margin: 5px;
+}
+
+button {
+    padding: 10px 16px;
+    border: none;
+    border-radius: 8px;
+    background: #1769aa;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button.remove {
+    background: #bd3030;
+}
+
+button:active {
+    transform: scale(.97);
+}
+
+.panel {
+    background: rgba(255,255,255,.8);
+    border-radius: 12px;
+    padding: 12px;
+    margin-top: 12px;
+    text-align: left;
+}
+
+.panel h3 {
+    margin: 5px 0 10px;
+}
+
+.setting {
+    margin: 12px 0;
+}
+
+.setting label {
+    display: block;
+    font-weight: bold;
+    margin-bottom: 5px;
+}
+
+input[type="range"] {
+    width: 100%;
+}
+
+.file-row {
+    margin: 12px 0;
+    padding: 10px;
+    background: #eef8ff;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.file-row input {
+    max-width: 100%;
+}
+
+.small {
+    font-size: 12px;
+    color: #444;
+}
+
+#message {
+    font-weight: bold;
+    min-height: 24px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🐤 Flappy Bird</h1>
+
+<div class="game-box">
+
+    <div class="score">
+        Score: <span id="score">0</span>
+        &nbsp; | &nbsp;
+        Best: <span id="best">0</span>
+    </div>
+
+    <canvas id="game" width="400" height="550"></canvas>
+
+    <p id="message">Tap the game to start!</p>
+
+    <button onclick="restartGame()">🔄 Restart</button>
+
+    <div class="panel">
+        <h3>🎮 Game Settings</h3>
+
+        <div class="setting">
+            <label>
+                Bird Size: <span id="birdSizeValue">30</span>
+            </label>
+            <input type="range" id="birdSize"
+                   min="15" max="65" value="30">
+        </div>
+
+        <div class="setting">
+            <label>
+                Pipe Gap: <span id="pipeGapValue">160</span>
+            </label>
+            <input type="range" id="pipeGap"
+                   min="90" max="260" value="160">
+        </div>
+
+        <div class="setting">
+            <label>🐦 Choose Your Bird Image</label>
+            <input type="file" id="birdUpload" accept="image/*">
+            <button class="remove" onclick="removeBirdImage()">
+                Remove Image
+            </button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>🔊 Sound Settings</h3>
+
+        <div class="file-row">
+            <strong>⭐ Score Sound</strong>
+            <p class="small">
+                Plays every time your score increases by one.
+                Choose an audio or video file.
+            </p>
+            <input type="file" id="scoreFile"
+                   accept="audio/*,video/*">
+            <div id="scoreName" class="small">No file selected</div>
+            <button onclick="previewSound('score')">▶ Preview</button>
+            <button class="remove" onclick="removeSound('score')">
+                Remove
+            </button>
+        </div>
+
+        <div class="file-row">
+            <strong>💀 Game Over Sound</strong>
+            <p class="small">
+                Plays when the bird loses.
+                Choose an audio or video file.
+            </p>
+            <input type="file" id="gameOverFile"
+                   accept="audio/*,video/*">
+            <div id="gameOverName" class="small">No file selected</div>
+            <button onclick="previewSound('gameover')">▶ Preview</button>
+            <button class="remove" onclick="removeSound('gameover')">
+                Remove
+            </button>
+        </div>
+
+        <p class="small">
+            Video files play audio only. Supported formats depend on
+            your browser and the video's audio codec.
+        </p>
+    </div>
+
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const scoreText = document.getElementById("score");
+const bestText = document.getElementById("best");
+const message = document.getElementById("message");
+
+let bird = {
+    x: 85,
+    y: 250,
+    velocity: 0,
+    size: 30
+};
+
+let gravity = 0.42;
+let jump = -7.5;
+
+let pipes = [];
+let score = 0;
+let best = Number(localStorage.getItem("flappyBest")) || 0;
+
+let gameStarted = false;
+let gameOver = false;
+
+let pipeGap = 160;
+let pipeWidth = 65;
+let pipeSpeed = 2.3;
+let frame = 0;
+
+let birdImage = new Image();
+let customBird = false;
+let birdObjectURL = null;
+
+// Audio selections
+let soundPlayers = {
+    score: null,
+    gameover: null
+};
+
+let soundURLs = {
+    score: null,
+    gameover: null
+};
+
+bestText.textContent = best;
+
+
+// ---------------- BIRD IMAGE ----------------
+
+document.getElementById("birdUpload").addEventListener("change", function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (birdObjectURL) {
+        URL.revokeObjectURL(birdObjectURL);
+    }
+
+    birdObjectURL = URL.createObjectURL(file);
+    birdImage.src = birdObjectURL;
+    customBird = true;
+});
+
+function removeBirdImage() {
+    if (birdObjectURL) {
+        URL.revokeObjectURL(birdObjectURL);
+        birdObjectURL = null;
+    }
+
+    customBird = false;
+    document.getElementById("birdUpload").value = "";
+}
+
+
+// ---------------- SETTINGS ----------------
+
+document.getElementById("birdSize").addEventListener("input", function() {
+    bird.size = Number(this.value);
+    document.getElementById("birdSizeValue").textContent = bird.size;
+});
+
+document.getElementById("pipeGap").addEventListener("input", function() {
+    pipeGap = Number(this.value);
+    document.getElementById("pipeGapValue").textContent = pipeGap;
+});
+
+
+// ---------------- SOUND STORAGE ----------------
+
+let db;
+
+function openDatabase() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open("FlappyBirdMediaDB", 1);
+
+        request.onupgradeneeded = function() {
+            const database = request.result;
+            if (!database.objectStoreNames.contains("sounds")) {
+                database.createObjectStore("sounds");
+            }
+        };
+
+        request.onsuccess = function() {
+            db = request.result;
+            resolve(db);
+        };
+
+        request.onerror = function() {
+            reject(request.error);
+        };
+    });
+}
+
+function saveSoundToDB(type, file) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction("sounds", "readwrite");
+        transaction.objectStore("sounds").put(file, type);
+
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+    });
+}
+
+function getSoundFromDB(type) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction("sounds", "readonly");
+        const request = transaction.objectStore("sounds").get(type);
+
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function deleteSoundFromDB(type) {
+    return new Promise((resolve, reject) => {
+        const transaction = db.transaction("sounds", "readwrite");
+        transaction.objectStore("sounds").delete(type);
+
+        transaction.oncomplete = resolve;
+        transaction.onerror = () => reject(transaction.error);
+    });
+}
+
+function setSound(type, file) {
+    if (soundPlayers[type]) {
+        soundPlayers[type].pause();
+        soundPlayers[type] = null;
+    }
+
+    if (soundURLs[type]) {
+        URL.revokeObjectURL(soundURLs[type]);
+        soundURLs[type] = null;
+    }
+
+    const url = URL.createObjectURL(file);
+    soundURLs[type] = url;
+
+    const player = new Audio(url);
+    player.preload = "auto";
+
+    soundPlayers[type] = player;
+
+    const nameElement = document.getElementById(
+        type === "score" ? "scoreName" : "gameOverName"
+    );
+
+    nameElement.textContent = "Selected: " + file.name;
+}
+
+async function loadSavedSounds() {
+    try {
+        const scoreFile = await getSoundFromDB("score");
+        const gameOverFile = await getSoundFromDB("gameover");
+
+        if (scoreFile) setSound("score", scoreFile);
+        if (gameOverFile) setSound("gameover", gameOverFile);
+    } catch (error) {
+        console.log("Could not load saved sounds:", error);
+    }
+}
+
+document.getElementById("scoreFile").addEventListener("change", async function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    try {
+        await saveSoundToDB("score", file);
+        setSound("score", file);
+    } catch (error) {
+        alert("Could not save this sound. Check browser storage.");
+    }
+});
+
+document.getElementById("gameOverFile").addEventListener("change", async function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    try {
+        await saveSoundToDB("gameover", file);
+        setSound("gameover", file);
+    } catch (error) {
+        alert("Could not save this sound. Check browser storage.");
+    }
+});
+
+function playSound(type) {
+    const player = soundPlayers[type];
+
+    if (!player) return;
+
+    try {
+        player.pause();
+        player.currentTime = 0;
+
+        const result = player.play();
+
+        if (result && result.catch) {
+            result.catch(error => {
+                console.log("Sound playback failed:", error);
+            });
+        }
+    } catch (error) {
+        console.log("Sound playback failed:", error);
+    }
+}
+
+function previewSound(type) {
+    playSound(type);
+}
+
+async function removeSound(type) {
+    if (soundPlayers[type]) {
+        soundPlayers[type].pause();
+        soundPlayers[type] = null;
+    }
+
+    if (soundURLs[type]) {
+        URL.revokeObjectURL(soundURLs[type]);
+        soundURLs[type] = null;
+    }
+
+    try {
+        await deleteSoundFromDB(type);
+    } catch (error) {
+        console.log(error);
+    }
+
+    if (type === "score") {
+        document.getElementById("scoreName").textContent = "No file selected";
+        document.getElementById("scoreFile").value = "";
+    } else {
+        document.getElementById("gameOverName").textContent = "No file selected";
+        document.getElementById("gameOverFile").value = "";
+    }
+}
+
+
+// ---------------- GAME ----------------
+
+function drawBird() {
+    if (customBird && birdImage.complete && birdImage.naturalWidth > 0) {
+        ctx.drawImage(
+            birdImage,
+            bird.x - bird.size / 2,
+            bird.y - bird.size / 2,
+            bird.size,
+            bird.size
+        );
+    } else {
+        ctx.fillStyle = "#ffcc00";
+        ctx.beginPath();
+        ctx.arc(bird.x, bird.y, bird.size / 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "white";
+        ctx.beginPath();
+        ctx.arc(bird.x + 8, bird.y - 6, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "black";
+        ctx.beginPath();
+        ctx.arc(bird.x + 10, bird.y - 6, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "orange";
+        ctx.beginPath();
+        ctx.moveTo(bird.x + bird.size / 2 - 2, bird.y);
+        ctx.lineTo(bird.x + bird.size / 2 + 10, bird.y + 4);
+        ctx.lineTo(bird.x + bird.size / 2 - 2, bird.y + 8);
+        ctx.fill();
+    }
+}
+
+function createPipe() {
+    const minTop = 45;
+    const maxTop = canvas.height - pipeGap - 100;
+
+    const topHeight = Math.random() * (maxTop - minTop) + minTop;
+
+    pipes.push({
+        x: canvas.width,
+        top: topHeight,
+        bottom: topHeight + pipeGap,
+        passed: false
+    });
+}
+
+function drawPipes() {
+    ctx.fillStyle = "#20a52b";
+
+    pipes.forEach(pipe => {
+        ctx.fillRect(pipe.x, 0, pipeWidth, pipe.top);
+        ctx.fillRect(
+            pipe.x,
+            pipe.bottom,
+            pipeWidth,
+            canvas.height - pipe.bottom
+        );
+
+        ctx.fillStyle = "#168321";
+        ctx.fillRect(pipe.x - 5, pipe.top - 18, pipeWidth + 10, 18);
+        ctx.fillRect(pipe.x - 5, pipe.bottom, pipeWidth + 10, 18);
+
+        ctx.fillStyle = "#20a52b";
+    });
+}
+
+function updatePipes() {
+    pipes.forEach(pipe => {
+        pipe.x -= pipeSpeed;
+
+        if (!pipe.passed && pipe.x + pipeWidth < bird.x) {
+            pipe.passed = true;
+            score++;
+            scoreText.textContent = score;
+
+            playSound("score");
+        }
+    });
+
+    pipes = pipes.filter(pipe => pipe.x + pipeWidth > 0);
+
+    if (frame % 100 === 0) {
+        createPipe();
+    }
+}
+
+function checkCollision() {
+    const r = bird.size / 2;
+
+    if (bird.y - r < 0 || bird.y + r > canvas.height) {
+        endGame();
+        return;
+    }
+
+    for (const pipe of pipes) {
+        const birdLeft = bird.x - r;
+        const birdRight = bird.x + r;
+        const birdTop = bird.y - r;
+        const birdBottom = bird.y + r;
+
+        if (
+            birdRight > pipe.x &&
+            birdLeft < pipe.x + pipeWidth &&
+            (birdTop < pipe.top || birdBottom > pipe.bottom)
+        ) {
+            endGame();
+            return;
+        }
+    }
+}
+
+function endGame() {
+    if (gameOver) return;
+
+    gameOver = true;
+    gameStarted = false;
+
+    message.textContent = "💀 Game Over! Tap Restart.";
+    playSound("gameover");
+
+    if (score > best) {
+        best = score;
+        localStorage.setItem("flappyBest", best);
+        bestText.textContent = best;
+    }
+}
+
+function drawBackground() {
+    ctx.fillStyle = "#70c5ce";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#d7f0a4";
+    ctx.fillRect(0, canvas.height - 20, canvas.width, 20);
+}
+
+function gameLoop() {
+    drawBackground();
+
+    if (gameStarted && !gameOver) {
+        frame++;
+
+        bird.velocity += gravity;
+        bird.y += bird.velocity;
+
+        updatePipes();
+        checkCollision();
+    }
+
+    drawPipes();
+    drawBird();
+
+    requestAnimationFrame(gameLoop);
+}
+
+
+// ---------------- CONTROLS ----------------
+
+function flap() {
+    if (gameOver) return;
+
+    if (!gameStarted) {
+        gameStarted = true;
+        message.textContent = "Keep flying!";
+    }
+
+    bird.velocity = jump;
+}
+
+canvas.addEventListener("pointerdown", function(e) {
+    e.preventDefault();
+    flap();
+});
+
+document.addEventListener("keydown", function(e) {
+    if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        flap();
+    }
+});
+
+function restartGame() {
+    bird.y = 250;
+    bird.velocity = 0;
+
+    pipes = [];
+    score = 0;
+    frame = 0;
+
+    scoreText.textContent = score;
+
+    gameOver = false;
+    gameStarted = false;
+
+    message.textContent = "Tap the game to start!";
+}
+
+
+// ---------------- START ----------------
+
+openDatabase()
+    .then(loadSavedSounds)
+    .catch(error => {
+        console.log("Sound storage unavailable:", error);
+    });
+
+gameLoop();
+
+</script>
+</body>
+</html>
